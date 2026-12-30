@@ -42,6 +42,10 @@ impl Meem
       self.line_i -= 1;
     }
   }
+  pub fn line_count(&self) -> usize
+  {
+    self.text.len()
+  }
 }
 
 fn main() -> color_eyre::Result<()>
@@ -53,8 +57,8 @@ fn main() -> color_eyre::Result<()>
   ratatui::run(
   |terminal: &mut DefaultTerminal| -> std::io::Result<()>
   {
-    // let _ = execute!(stdout(), cursor::SetCursorStyle::SteadyBlock);
-    // let _ = terminal.show_cursor();
+    let _ = execute!(stdout(), cursor::SetCursorStyle::SteadyBlock);
+    let _ = terminal.show_cursor();
     loop
     {
       terminal.draw(|frame: &mut Frame| render(frame, &meem))?;
@@ -112,4 +116,8 @@ fn render(frame: &mut Frame, meem: &Meem)
       Style::default()
     );
   }
+
+  let cursor_x = area.x + meem.line().len() as u16;
+  let cursor_y = meem.line_count() as u16 - 1;
+  frame.set_cursor_position((cursor_x, cursor_y));
 }
