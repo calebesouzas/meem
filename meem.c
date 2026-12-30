@@ -296,7 +296,7 @@ bool meem_open(const char *path)
   bool result = true;
 
   size_t length = strlen(path);
-  size_t temp_length = length + sizeof(".#") - 1;
+  size_t temp_length = length + sizeof(".#");
 
   char *temp_path = alloca(temp_length); // runtime known stack allocation amount
   snprintf(temp_path, temp_length, "%s.#", path);
