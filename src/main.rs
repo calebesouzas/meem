@@ -143,7 +143,11 @@ fn main() -> color_eyre::Result<()>
         {
           match meem.mode
           {
-            Mode::Insert => meem.line_mut().push(byte),
+            Mode::Insert =>
+            {
+              meem.line_mut().push(byte);
+              cur.x += 1;
+            }
             Mode::Navigate =>
             {
               meem.action = match byte
@@ -179,17 +183,28 @@ fn main() -> color_eyre::Result<()>
               if meem.line().len() == 0
               {
                 meem.line_pop();
+                if cur.y > 0
+                {
+                  cur.y -= 1;
+                }
+                cur.x = meem.line().len() as u16;
               }
               else
               {
                 let _ = meem.line_mut().pop();
+                cur.x -= 1;
               }
             }
             KeyCode::Enter =>
             {
               match meem.mode
               {
-                Mode::Insert => meem.line_push(),
+                Mode::Insert =>
+                {
+                  meem.line_push();
+                  cur.y += 1;
+                  cur.x = 0;
+                }
                 Mode::Navigate => meem.mode = Mode::Insert,
                 Mode::Sequence => todo!(),
               }
