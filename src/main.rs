@@ -1,24 +1,49 @@
 use std::io::stdout;
 use crossterm::{
-  event::{self, Event, KeyEvent, KeyEventKind, KeyCode},
+  event::{self, Event, KeyEvent, KeyEventKind, KeyModifiers, KeyCode},
   terminal::{self, ClearType},
   style::{self, Print},
   execute, cursor};
 use ratatui::{DefaultTerminal, Frame};
 use ratatui::prelude::*;
 
+enum Mode
+{
+  Insert,
+  Navigate,
+  Sequence,
+}
+
+#[derive(Clone, Copy)]
+struct Cursor
+{
+  x: u16,
+  y: u16,
+}
+
 struct Meem
 {
+  mode: Mode,
+  action: Action,
   text: Vec<String>,
   line_i: usize,
+  curs: Vec<Cursor>,
+  size_x: u16,
+  size_y: u16,
 }
 impl Meem
 {
   pub fn new() -> Self
   {
+    let size = terminal::size().unwrap_or((0, 0));
     Self {
+      mode: Mode::Insert,
+      action: Action::None,
       text: vec![String::new()],
+      curs: vec![Cursor{x: 0, y: 0}],
       line_i: 0,
+      size_x: size.0,
+      size_y: size.1,
     }
   }
   pub fn line(&self) -> &String
@@ -46,6 +71,40 @@ impl Meem
   {
     self.text.len()
   }
+  pub fn set_size(&mut self, size: (u16, u16))
+  {
+    self.size_x = size.0;
+    self.size_y = size.1;
+  }
+  pub fn get_size(&self) -> (u16, u16)
+  {
+    (self.size_x, self.size_y)
+  }
+  pub fn cursor(&self) -> Cursor
+  {
+    self.curs[0]
+  }
+  pub fn cursor_reset(&mut self, new_cursor: Cursor)
+  {
+    self.curs[0] = new_cursor;
+  }
+  pub fn cursor_mut(&mut self) -> &mut Cursor
+  {
+    &mut self.curs[0]
+  }
+}
+
+#[derive(Clone, Copy)]
+enum Direction
+{
+  Up, Down, Left, Right
+}
+
+#[derive(Clone, Copy)]
+enum Action
+{
+  None,
+  Move(Direction),
 }
 
 fn main() -> color_eyre::Result<()>
@@ -61,22 +120,60 @@ fn main() -> color_eyre::Result<()>
     let _ = terminal.show_cursor();
     loop
     {
+      // execute!(stdout(), terminal::Clear(ClearType::All));
       terminal.draw(|frame: &mut Frame| render(frame, &meem))?;
-      match crossterm::event::read()?
+      let event = crossterm::event::read()?;
+      let mut cur = meem.cursor();
+      match event
       {
         Event::Key(KeyEvent {
-          code: KeyCode::Char(byte), 
+          code: KeyCode::Char(' '),
           kind: KeyEventKind::Press,
+          modifiers: KeyModifiers::CONTROL,
           ..
-        }) => // simple character press
+        }) => // CTRL + Space
         {
-          meem.line_mut().push(byte);
+          meem.mode = Mode::Sequence;
         }
-        Event::Key(ev) =>
+        Event::Key(KeyEvent {
+          code: KeyCode::Char(byte),
+          kind,
+          ..
+        }) if kind != KeyEventKind::Release => // simple character press
         {
-          match ev.code
+          match meem.mode
           {
-            KeyCode::Esc => break Ok(()),
+            Mode::Insert => meem.line_mut().push(byte),
+            Mode::Navigate =>
+            {
+              meem.action = match byte
+              {
+                'd' => Action::Move(Direction::Left),
+                'f' => Action::Move(Direction::Down),
+                'j' => Action::Move(Direction::Up),
+                'k' => Action::Move(Direction::Right),
+                _ => Action::None,
+              }
+            }
+            Mode::Sequence => todo!(),
+          }
+        }
+        Event::Key(KeyEvent{code, kind, ..}) if kind == KeyEventKind::Press => // any other key press
+        {
+          match code
+          {
+            KeyCode::Esc =>
+            {
+              match meem.mode
+              {
+                Mode::Navigate => break Ok(()),
+                Mode::Insert =>
+                {
+                  meem.mode = Mode::Navigate;
+                }
+                Mode::Sequence => todo!(),
+              }
+            }
             KeyCode::Backspace =>
             {
               if meem.line().len() == 0
@@ -90,13 +187,58 @@ fn main() -> color_eyre::Result<()>
             }
             KeyCode::Enter =>
             {
-              meem.line_push();
+              match meem.mode
+              {
+                Mode::Insert => meem.line_push(),
+                Mode::Navigate => meem.mode = Mode::Insert,
+                Mode::Sequence => todo!(),
+              }
             }
             _ => {}
           }
         }
         _ => {}
-      }
+      } // event handling
+
+      meem.cursor_reset(cur);
+      let size = meem.get_size();
+      let size_x = size.0;
+      let size_y = size.1;
+
+      match meem.action
+      {
+        Action::None => {}
+        Action::Move(direction) =>
+        {
+          match direction
+          {
+            Direction::Up => {
+              if cur.y > 0
+              {
+                cur.y -= 1;
+              }
+            }
+            Direction::Down => {
+              if cur.y < size_y
+              {
+                cur.y += 1;
+              }
+            }
+            Direction::Left => {
+              if cur.x > 0
+              {
+                cur.x -= 1;
+              }
+            }
+            Direction::Right => {
+              if cur.x < size_x
+              {
+                cur.x += 1;
+              }
+            }
+          }
+        }
+      } // action handling
     }
   }
   )?;
@@ -117,7 +259,13 @@ fn render(frame: &mut Frame, meem: &Meem)
     );
   }
 
-  let cursor_x = area.x + meem.line().len() as u16;
-  let cursor_y = meem.line_count() as u16 - 1;
-  frame.set_cursor_position((cursor_x, cursor_y));
+  match meem.mode
+  {
+    Mode::Insert => buf.set_string(0, area.height - 2, "-- INSERT --", Style::default()),
+    Mode::Navigate => buf.set_string(0, area.height - 2, "-- NAVIGATE --", Style::default()),
+    Mode::Sequence => todo!(),
+  }
+
+  let cur = meem.cursor();
+  frame.set_cursor_position((cur.x, cur.y));
 }
