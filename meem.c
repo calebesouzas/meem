@@ -32,6 +32,8 @@ typedef struct {
 #define MEEM_PATH_SIZE 4096
 #endif
 
+#define MEEM_FILE_INVALID -1
+
 // MEEM FILE TYPES
 typedef struct {
   FILE *read;
@@ -42,6 +44,10 @@ typedef struct {
   } lines;
   int id;
 } MeemFile;
+
+// MEEM FILE DECLARATIONS
+void meem_file_close(MeemFile *file);
+bool meem_file_open(const char *path);
 
 // MEEM STATE TYPES
 typedef enum {
@@ -277,6 +283,11 @@ void meem_quit(void)
 {
   if (meem.log_file != NULL)
     fclose(meem.log_file);
+
+  nob_da_foreach(MeemFile, file, &meem.files)
+  {
+    meem_file_close(file);
+  }
   tb_shutdown();
 }
 
@@ -290,7 +301,7 @@ void meem_exit(int code)
 
 // MEEM FILE FUNCTIONS
 
-bool meem_open(const char *path)
+bool meem_file_open(const char *path)
 {
   bool result = true;
 
@@ -318,6 +329,13 @@ bool meem_open(const char *path)
     goto free_lines;
   }
 
+  char buf[MEEM_MAX_LINE_SIZE] = {0};
+  for (size_t i = 0; fgets(buf, sizeof(buf), file.read) != NULL; i++)
+  {
+    nob_da_reserve(&file.lines, i);
+    strcpy(file.lines.items[i].buffer, buf);
+  }
+
   file.write = fopen(temp_path, "w");
   if (file.write == NULL)
   {
@@ -339,41 +357,71 @@ free_lines:
   return result;
 }
 
+void meem_file_close(MeemFile *file)
+{
+  fclose(file->read);
+  fclose(file->write);
+  nob_da_free(file->lines);
+  file->id = MEEM_FILE_INVALID;
+}
+
 // MEEM TEXT FUNCTIONS
 bool meem_write(char byte)
 {
   MeemFile *file = &meem.files.items[0];
-  MeemLine *line = file->lines.count == 0? &file->lines.items[0] : &nob_da_last(&file->lines);
+  MeemLine *line = &file->lines.items[meem.cursor.y];
 
   if (line->length >= sizeof(line->buffer))
     return false;
 
-  line->buffer[line->length++] = byte;
-  meem.prefered_column = line->length;
+  char content[sizeof(line->buffer)] = {0};
+  sprintf(content, "%.*s", line->length, line->buffer);
+
+  line->buffer[meem.cursor.x] = byte;
+  strncpy(line->buffer + meem.cursor.x + 1, content + meem.cursor.x, MEEM_MAX_LINE_SIZE);
+
+  line->length++;
   meem.cursor.x++;
+  meem.prefered_column++;
   return true;
 }
 
 bool meem_delete(void)
 {
   MeemFile *file = &meem.files.items[0];
-  MeemLine *line = file->lines.count == 0? &file->lines.items[0] : &nob_da_last(&file->lines);
+  MeemLine *line = &file->lines.items[meem.cursor.y];
 
   if (file->lines.count <= 1 && line->length == 0) // single and empty line
     return false;
-  else if (line->length == 0)
+  else if (meem.cursor.x == 0 && meem.cursor.y == 0)
+    return false;
+  else if (line->length == 0 || meem.cursor.x == 0)
   {
+    MeemLine *below = line;
     line--;
+
     file->lines.count--;
     meem.cursor.x = line->length;
     meem.cursor.y--;
+
+    if (snprintf(
+          line->buffer + line->length,
+          MEEM_MAX_LINE_SIZE - line->length,
+          "%s", below->buffer)
+        == 0)
+      return false;
+
+    line->length += below->length;
+    meem_assert(line->length < MEEM_MAX_LINE_SIZE);
     return true;
   }
 
-  line->buffer[--line->length] = '\0';
-
-  meem.prefered_column = line->length;
   meem.cursor.x--;
+  line->length--;
+  meem.prefered_column--;
+
+  for (int i = meem.cursor.x; i < line->length + 1; i++)
+    line->buffer[i] = line->buffer[i + 1];
 
   return true;
 }
@@ -488,7 +536,10 @@ bool meem_draw_file(int index)
   for (int i = 0; i < file->lines.count; i++)
   {
     MeemLine *line = &file->lines.items[i];
-    meem_print(0, line->index, meem_256_gray(23), meem_256_gray(0), line->buffer);
+    char content[sizeof(line->buffer)];
+    sprintf(content, "%.*s", line->length, line->buffer);
+
+    meem_print(0, line->index, meem_256_gray(23), meem_256_gray(0), content);
   }
   return true;
 }
@@ -555,7 +606,7 @@ bool meem_init(void)
   meem_draw_bottom_line(meem_256_gray(23));
 
   // TODO: remove after implementing file opening
-  if (!meem_open("./meem.txt"))
+  if (!meem_file_open("./meem.txt"))
     meem_panic("failed to open temp file");
 
   char date[32] = {0};
