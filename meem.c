@@ -138,25 +138,24 @@ Meem meem = {0};
 
 // MEEM HELPER FUNCTIONS AND MACROS
 
+bool meem_present(void)
+{
+  return tb_present() == TB_OK;
+}
+
 bool meem_print(int x, int y, uintattr_t fg, uintattr_t bg, const char *str)
 {
-  if (tb_print(x, y, fg, bg, str) != TB_OK)
-    return false;
-  return tb_present() == TB_OK;
+  return tb_print(x, y, fg, bg, str) == TB_OK;
 }
 
 bool meem_printf(int x, int y, uintattr_t fg, uintattr_t bg, const char *str)
 {
-  if (tb_printf(x, y, fg, bg, str) != TB_OK)
-    return false;
-  return tb_present() == TB_OK;
+  return tb_printf(x, y, fg, bg, str) == TB_OK;
 }
 
 bool meem_set_cell(int x, int y, uint32_t ch, uintattr_t fg, uintattr_t bg)
 {
-  if (tb_set_cell(x, y, ch, fg, bg) != TB_OK)
-    return false;
-  return tb_present() == TB_OK;
+  return tb_set_cell(x, y, ch, fg, bg) == TB_OK;
 }
 
 int meem_width(void)
@@ -744,6 +743,8 @@ change_to_sequence:
     meem_draw_sequence(color);
 
   meem_draw_bottom_line(color);
+
+  meem_present();
 }
 // MEEM SEQUENCE FUNCTIONS
 
